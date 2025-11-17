@@ -49,6 +49,7 @@
 
 (define-data-var veto-window-blocks uint u100)
 (define-data-var veto-threshold uint u3)
+(define-data-var quorum-min uint u100)
 
 (define-map veto-council
   principal
@@ -250,6 +251,13 @@
     (var-set veto-threshold threshold)
     (ok true)))
 
+(define-public (set-quorum (min uint))
+  (begin
+    (asserts! (is-eq tx-sender contract-owner) err-owner-only)
+    (asserts! (> min u0) err-invalid-amount)
+    (var-set quorum-min min)
+    (ok true)))
+
 (define-public (veto-proposal (proposal-id uint) (reason (string-utf8 256)))
   (let ((proposal (unwrap! (get-proposal proposal-id) err-not-found))
         (existing-veto (get-proposal-veto proposal-id tx-sender)))
@@ -276,6 +284,7 @@
   (let ((proposal (unwrap! (get-proposal proposal-id) err-not-found)))
     (asserts! (> stacks-block-height (get voting-end proposal)) err-expired)
     (asserts! (not (get executed proposal)) err-not-found)
+    (asserts! (>= (+ (get for-votes proposal) (get against-votes proposal)) (var-get quorum-min)) err-unauthorized)
     (asserts! (> (get for-votes proposal) (get against-votes proposal)) err-unauthorized)
     (map-set proposals proposal-id (merge proposal { executed: true }))
     (ok true)))
