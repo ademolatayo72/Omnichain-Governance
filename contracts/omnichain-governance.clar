@@ -9,6 +9,7 @@
 (define-constant err-not-vetoer (err u107))
 (define-constant err-veto-window-closed (err u108))
 (define-constant err-already-vetoed (err u109))
+(define-constant err-insufficient-stake (err u110))
 
 (define-constant contract-owner tx-sender)
 (define-data-var next-proposal-id uint u1)
@@ -63,6 +64,8 @@
   uint
   uint)
 
+(define-map staked-balances principal uint)
+
 ;; Read-only functions
 (define-read-only (get-balance (chain (string-ascii 20)) (user principal))
   (map-get? balances { chain: chain, user: user }))
@@ -73,17 +76,23 @@
 (define-read-only (get-user-vote (proposal-id uint) (voter principal))
   (map-get? votes { proposal-id: proposal-id, voter: voter }))
 
+(define-read-only (get-staked-balance (user principal))
+  (default-to u0 (map-get? staked-balances user)))
+
 (define-read-only (get-user-chain-balance (chain (string-ascii 20)) (user principal))
-  (match (get-balance chain user)
-    balance-data (get balance balance-data)
-    u0))
+  (if (is-eq chain "native-staked")
+      (get-staked-balance user)
+      (match (get-balance chain user)
+        balance-data (get balance balance-data)
+        u0)))
 
 (define-read-only (get-total-power (user principal))
   (+ (get-user-chain-balance "stacks" user)
      (+ (get-user-chain-balance "ethereum" user)
         (+ (get-user-chain-balance "polygon" user)
            (+ (get-user-chain-balance "avalanche" user)
-              (get-user-chain-balance "arbitrum" user))))))
+              (+ (get-user-chain-balance "arbitrum" user)
+                 (get-user-chain-balance "native-staked" user)))))))
 
 ;; NEW FEATURE: Delegation read functions  
 (define-read-only (get-delegation (delegator principal) (chain (string-ascii 20)))
@@ -97,7 +106,8 @@
      (+ (get-delegate-power delegate "ethereum")
         (+ (get-delegate-power delegate "polygon")
            (+ (get-delegate-power delegate "avalanche")
-              (get-delegate-power delegate "arbitrum"))))))
+              (+ (get-delegate-power delegate "arbitrum")
+                 (get-delegate-power delegate "native-staked")))))))
 
 (define-read-only (get-combined-power (user principal))
   (+ (get-total-power user) (get-delegated-power user)))
@@ -287,4 +297,22 @@
     (asserts! (>= (+ (get for-votes proposal) (get against-votes proposal)) (var-get quorum-min)) err-unauthorized)
     (asserts! (> (get for-votes proposal) (get against-votes proposal)) err-unauthorized)
     (map-set proposals proposal-id (merge proposal { executed: true }))
+    (ok true)))
+
+(define-public (stake-tokens (amount uint))
+  (begin
+    (asserts! (> amount u0) err-invalid-amount)
+    (try! (stx-transfer? amount tx-sender (as-contract tx-sender)))
+    (map-set staked-balances tx-sender 
+      (+ (get-staked-balance tx-sender) amount))
+    (ok true)))
+
+(define-public (unstake-tokens (amount uint))
+  (let ((current-stake (get-staked-balance tx-sender))
+        (recipient tx-sender))
+    (asserts! (>= current-stake amount) err-insufficient-stake)
+    (asserts! (> amount u0) err-invalid-amount)
+    (try! (as-contract (stx-transfer? amount tx-sender recipient)))
+    (map-set staked-balances tx-sender 
+      (- current-stake amount))
     (ok true)))
