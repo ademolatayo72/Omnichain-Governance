@@ -51,6 +51,7 @@
 (define-data-var veto-window-blocks uint u100)
 (define-data-var veto-threshold uint u3)
 (define-data-var quorum-min uint u100)
+(define-data-var proposal-creation-fee uint u1000000)
 
 (define-map veto-council
   principal
@@ -143,6 +144,7 @@
         (voting-start (+ stacks-block-height u1))
         (voting-end (+ voting-start voting-duration)))
     (asserts! (>= (get-combined-power tx-sender) u1000) err-unauthorized)
+    (try! (stx-transfer? (var-get proposal-creation-fee) tx-sender contract-owner))
     (map-set proposals proposal-id
       {
         proposer: tx-sender,
@@ -266,6 +268,12 @@
     (asserts! (is-eq tx-sender contract-owner) err-owner-only)
     (asserts! (> min u0) err-invalid-amount)
     (var-set quorum-min min)
+    (ok true)))
+
+(define-public (set-creation-fee (fee uint))
+  (begin
+    (asserts! (is-eq tx-sender contract-owner) err-owner-only)
+    (var-set proposal-creation-fee fee)
     (ok true)))
 
 (define-public (veto-proposal (proposal-id uint) (reason (string-utf8 256)))
