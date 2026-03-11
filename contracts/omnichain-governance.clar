@@ -1,4 +1,3 @@
-;; Omnichain Governance Contract with Advanced Delegation System
 
 (define-constant err-owner-only (err u100))
 (define-constant err-not-found (err u101))
@@ -10,6 +9,7 @@
 (define-constant err-veto-window-closed (err u108))
 (define-constant err-already-vetoed (err u109))
 (define-constant err-insufficient-stake (err u110))
+(define-constant err-not-proposer (err u111))
 
 (define-constant contract-owner tx-sender)
 (define-data-var next-proposal-id uint u1)
@@ -73,6 +73,14 @@
 
 (define-read-only (get-proposal (proposal-id uint))
   (map-get? proposals proposal-id))
+
+(define-read-only (can-edit-proposal (proposal-id uint) (editor principal))
+  (match (get-proposal proposal-id)
+    proposal
+    (and (is-eq editor (get proposer proposal))
+         (< stacks-block-height (get voting-start proposal))
+         (not (get executed proposal)))
+    false))
 
 (define-read-only (get-user-vote (proposal-id uint) (voter principal))
   (map-get? votes { proposal-id: proposal-id, voter: voter }))
@@ -176,6 +184,14 @@
         (merge proposal { for-votes: (+ (get for-votes proposal) voting-power) }))
       (map-set proposals proposal-id
         (merge proposal { against-votes: (+ (get against-votes proposal) voting-power) })))
+    (ok true)))
+
+(define-public (refresh-proposal-metadata (proposal-id uint) (title (string-utf8 256)) (description (string-utf8 1024)))
+  (let ((proposal (unwrap! (get-proposal proposal-id) err-not-found)))
+    (asserts! (is-eq tx-sender (get proposer proposal)) err-not-proposer)
+    (asserts! (< stacks-block-height (get voting-start proposal)) err-expired)
+    (asserts! (not (get executed proposal)) err-expired)
+    (map-set proposals proposal-id (merge proposal { title: title, description: description }))
     (ok true)))
 
 ;; NEW FEATURE: Delegation Functions
